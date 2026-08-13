@@ -630,6 +630,7 @@ header .hint { margin-left: auto; font-size: 11px; font-weight: normal; color: #
         📂 JSONを読み込み
         <input type="file" id="json-import" accept=".json" style="display:none">
       </label>
+      <button onclick="loadFromGitHubManual()" class="save-btn">☁️ GitHubから最新を取得</button>
       <div id="save-status"></div>
     </div>
 
@@ -1651,12 +1652,42 @@ $('json-import').addEventListener('change', e => {
 });
 
 /* ====================================================
+   GitHub連携（間取りデータ1.json を取得）
+==================================================== */
+const GITHUB_DATA_URL = 'https://raw.githubusercontent.com/got615-blip/madori-simulator/main/'
+  + encodeURIComponent('間取りデータ1.json');
+
+async function loadFromGitHub(silent = false) {
+  try {
+    const res = await fetch(GITHUB_DATA_URL + '?t=' + Date.now());
+    if (!res.ok) throw new Error('fetch failed');
+    const data = await res.json();
+    if (!data || data.v !== 1) throw new Error('invalid');
+    applyData(data);
+    saveState(true);
+    if (!silent) showSaveStatus('☁️ GitHubから読み込み完了');
+    return true;
+  } catch (e) {
+    if (!silent) showSaveStatus('❌ GitHubから読み込み失敗', true);
+    return false;
+  }
+}
+
+function loadFromGitHubManual() {
+  if (confirm('GitHub上の最新データを読み込みます。現在の編集内容は上書きされますが、よろしいですか？')) {
+    loadFromGitHub(false);
+  }
+}
+
+/* ====================================================
    Init
 ==================================================== */
 buildPalette();
 buildColorSwatches();
 refreshRoomList();
-loadState();
+if (!loadState()) {
+  loadFromGitHub(true);
+}
 </script>
 </body>
 </html>
