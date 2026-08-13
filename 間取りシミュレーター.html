@@ -1,0 +1,1662 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>間取りシミュレーター</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: 'Hiragino Sans', 'Yu Gothic', 'Meiryo', sans-serif;
+  background: #f0f2f5;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+header {
+  background: #2c3e50;
+  color: white;
+  padding: 10px 20px;
+  font-size: 17px;
+  font-weight: bold;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+header .hint { margin-left: auto; font-size: 11px; font-weight: normal; color: #95a5a6; }
+
+#app { display: flex; flex: 1; overflow: hidden; }
+
+/* ===== Sidebar ===== */
+#sidebar {
+  width: 205px;
+  background: white;
+  border-right: 1px solid #e0e0e0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  flex-shrink: 0;
+}
+.sec { padding: 10px; border-bottom: 1px solid #f0f0f0; }
+.sec h3 { font-size: 11px; color: #888; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; }
+
+#upload-btn {
+  width: 100%;
+  padding: 8px;
+  background: #3498db;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+  transition: background 0.15s;
+}
+#upload-btn:hover { background: #2980b9; }
+#floor-plan-input { display: none; }
+
+/* Scale */
+.scale-row { display: flex; gap: 5px; align-items: center; margin-bottom: 4px; }
+.scale-row input {
+  flex: 1;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  padding: 5px 7px;
+  font-size: 12px;
+}
+.scale-row span { font-size: 11px; color: #888; white-space: nowrap; }
+#scale-badge { font-size: 11px; color: #27ae60; display: none; }
+
+/* Mode buttons */
+.mode-btns { display: flex; gap: 5px; }
+.mode-btn {
+  flex: 1;
+  padding: 7px 4px;
+  font-size: 11px;
+  border: 1.5px solid #ddd;
+  border-radius: 5px;
+  background: white;
+  cursor: pointer;
+  transition: all 0.15s;
+  text-align: center;
+  line-height: 1.3;
+}
+.mode-btn.active { background: #3498db; color: white; border-color: #3498db; }
+.mode-btn:not(.active):hover { background: #f0f7ff; border-color: #aad; }
+
+/* Palette */
+.palette-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.palette-item {
+  background: #f8f9fa;
+  border: 1.5px solid #e0e0e0;
+  border-radius: 6px;
+  padding: 6px 3px;
+  cursor: grab;
+  text-align: center;
+  user-select: none;
+  transition: all 0.15s;
+}
+.palette-item:hover {
+  background: #ebf5fb;
+  border-color: #3498db;
+  transform: translateY(-1px);
+  box-shadow: 0 2px 6px rgba(52,152,219,0.2);
+}
+.palette-item:active { cursor: grabbing; }
+.pi-emoji { font-size: 20px; line-height: 1.2; }
+.pi-name  { font-size: 10px; color: #555; margin-top: 2px; line-height: 1.3; }
+
+/* Room list */
+.room-list-empty { font-size: 11px; color: #bbb; text-align: center; padding: 8px; }
+.rli {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 12px;
+  transition: background 0.1s;
+}
+.rli:hover { background: #f0f0f0; }
+.rli.active { background: #ebf5fb; }
+.rli-swatch { width: 12px; height: 12px; border-radius: 2px; flex-shrink: 0; border: 1px solid rgba(0,0,0,0.12); }
+.rli-name   { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rli-size   { font-size: 10px; color: #888; white-space: nowrap; }
+
+.danger-btn {
+  width: 100%;
+  padding: 7px;
+  background: #e74c3c;
+  color: white;
+  border: none;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 12px;
+  transition: background 0.15s;
+}
+.danger-btn:hover { background: #c0392b; }
+
+/* ===== Canvas ===== */
+#canvas-wrapper {
+  flex: 1;
+  overflow: auto;
+  background: #dde1e7;
+  padding: 24px;
+}
+#canvas {
+  position: relative;
+  background: white;
+  box-shadow: 0 4px 24px rgba(0,0,0,0.18);
+  min-width: 500px;
+  min-height: 400px;
+  display: inline-block;
+  overflow: visible;
+}
+#canvas.draw-mode { cursor: crosshair; }
+#canvas.draw-mode .fitem,
+#canvas.draw-mode .room { cursor: crosshair; }
+
+#floor-plan-img { display: none; pointer-events: none; user-select: none; vertical-align: top; }
+
+.placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: #bbb;
+  gap: 8px;
+  pointer-events: none;
+}
+.placeholder .icon { font-size: 52px; }
+.placeholder .main { font-size: 14px; color: #aaa; }
+.placeholder .sub  { font-size: 11px; color: #ccc; }
+
+/* ===== Room regions ===== */
+.room {
+  position: absolute;
+  cursor: pointer;
+  user-select: none;
+  z-index: 10;
+}
+.room.sel { z-index: 50; }
+
+.room-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: 2px;
+  pointer-events: none;
+}
+.room-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(0,0,0,0.6);
+  pointer-events: none;
+  text-align: center;
+  padding: 4px;
+  gap: 2px;
+}
+.room-area-label { font-size: 10px; font-weight: normal; color: rgba(0,0,0,0.45); }
+
+.room-toolbar {
+  display: none;
+  position: absolute;
+  top: -34px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #2c3e50;
+  border-radius: 6px;
+  padding: 3px 4px;
+  gap: 1px;
+  white-space: nowrap;
+  z-index: 9999;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+}
+.room.sel .room-toolbar { display: flex; }
+
+.room-resize {
+  display: none;
+  position: absolute;
+  width: 11px; height: 11px;
+  background: white;
+  border: 2px solid #27ae60;
+  border-radius: 2px;
+  bottom: -6px; right: -6px;
+  cursor: se-resize;
+  z-index: 10001;
+}
+.room.sel .room-resize { display: block; }
+
+/* Room drawing preview */
+#room-preview {
+  display: none;
+  position: absolute;
+  border: 2px dashed #27ae60;
+  background: rgba(39,174,96,0.1);
+  pointer-events: none;
+  z-index: 5000;
+}
+
+/* ===== Furniture ===== */
+.fitem {
+  position: absolute;
+  cursor: move;
+  user-select: none;
+  z-index: 60;
+}
+.fitem.sel { z-index: 200; }
+
+.fitem-inner {
+  width: 100%;
+  height: 100%;
+  border-radius: 3px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid rgba(0,0,0,0.12);
+  overflow: hidden;
+}
+.fitem.sel .fitem-inner {
+  border-color: #3498db;
+  box-shadow: 0 0 0 2px rgba(52,152,219,0.35);
+}
+.fitem-emoji { font-size: 15px; line-height: 1; }
+.fitem-label {
+  font-size: 10px;
+  font-weight: 600;
+  margin-top: 2px;
+  text-align: center;
+  width: 100%;
+  padding: 0 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #333;
+}
+
+.fitem-toolbar {
+  display: none;
+  position: absolute;
+  top: -34px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #2c3e50;
+  border-radius: 6px;
+  padding: 3px 4px;
+  gap: 1px;
+  white-space: nowrap;
+  z-index: 9999;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+}
+.fitem.sel .fitem-toolbar { display: flex; }
+
+.fitem-resize {
+  display: none;
+  position: absolute;
+  width: 11px; height: 11px;
+  background: white;
+  border: 2px solid #3498db;
+  border-radius: 2px;
+  bottom: -6px; right: -6px;
+  cursor: se-resize;
+  z-index: 10001;
+}
+.fitem.sel .fitem-resize { display: block; }
+
+/* Shared toolbar button style */
+.room-toolbar button, .fitem-toolbar button {
+  background: none;
+  border: none;
+  color: white;
+  cursor: pointer;
+  padding: 3px 7px;
+  font-size: 13px;
+  border-radius: 4px;
+  transition: background 0.12s;
+  line-height: 1;
+}
+.room-toolbar button:hover, .fitem-toolbar button:hover { background: rgba(255,255,255,0.2); }
+
+/* ===== Props panel ===== */
+#props-panel {
+  width: 178px;
+  background: white;
+  border-left: 1px solid #e0e0e0;
+  padding: 12px;
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+  flex-shrink: 0;
+  overflow-y: auto;
+}
+#props-panel.open { display: flex; }
+
+.pp-title { font-size: 12px; color: #333; font-weight: bold; padding-bottom: 6px; border-bottom: 1px solid #eee; }
+
+.pr { display: flex; flex-direction: column; gap: 3px; }
+.pr label { font-size: 11px; color: #777; }
+.pr input[type=text],
+.pr input[type=number] {
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  padding: 4px 7px;
+  font-size: 13px;
+  width: 100%;
+}
+.pr input[type=color] {
+  width: 100%;
+  height: 28px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  cursor: pointer;
+  padding: 1px;
+}
+.pr input:focus { outline: none; border-color: #3498db; }
+
+.size-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.size-pair .pr { gap: 2px; }
+.size-pair .pr label { font-size: 10px; }
+
+.area-box {
+  background: #f0f9f4;
+  border: 1px solid #a9dfbf;
+  border-radius: 5px;
+  padding: 6px 8px;
+  font-size: 11px;
+  color: #27ae60;
+  line-height: 1.8;
+}
+
+.pp-delete {
+  margin-top: auto;
+  padding: 7px;
+  background: #e74c3c;
+  color: white;
+  border: none;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 12px;
+  transition: background 0.15s;
+}
+.pp-delete:hover { background: #c0392b; }
+
+/* ===== Room name dialog ===== */
+#room-dialog {
+  display: none;
+  position: fixed;
+  background: white;
+  border-radius: 10px;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.25);
+  padding: 14px;
+  z-index: 20000;
+  width: 240px;
+}
+#room-dialog h4 { font-size: 13px; color: #333; margin-bottom: 10px; }
+#room-dialog input[type=text] {
+  width: 100%;
+  border: 1px solid #ddd;
+  border-radius: 5px;
+  padding: 6px 9px;
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+#room-dialog input[type=text]:focus { outline: none; border-color: #27ae60; }
+
+.color-swatches { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
+.csw {
+  width: 22px; height: 22px;
+  border-radius: 4px;
+  cursor: pointer;
+  border: 2px solid transparent;
+  transition: transform 0.1s;
+}
+.csw:hover { transform: scale(1.15); }
+.csw.on { border-color: #2c3e50; }
+
+.dlg-btns { display: flex; gap: 6px; }
+.dlg-btn {
+  flex: 1;
+  padding: 7px;
+  border: none;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  transition: background 0.15s;
+}
+.dlg-ok     { background: #27ae60; color: white; }
+.dlg-ok:hover { background: #1e8449; }
+.dlg-cancel { background: #ecf0f1; color: #555; }
+.dlg-cancel:hover { background: #d5d8dc; }
+
+.dlg-scale { border-top: 1px solid #eee; margin-top: 10px; padding-top: 10px; }
+.dlg-scale-title { font-size: 11px; color: #27ae60; font-weight: 600; margin-bottom: 3px; }
+.dlg-scale-hint  { font-size: 10px; color: #aaa; margin-bottom: 6px; line-height: 1.4; }
+.dlg-scale-row   { display: flex; gap: 5px; align-items: center; }
+.dlg-scale-row input  { flex: 1; border: 1px solid #ddd; border-radius: 4px; padding: 5px; font-size: 13px; min-width: 0; }
+.dlg-scale-row input:focus { outline: none; border-color: #27ae60; }
+.dlg-scale-row select { border: 1px solid #ddd; border-radius: 4px; padding: 5px 3px; font-size: 12px; background: white; cursor: pointer; }
+
+/* ===== Touch support ===== */
+.fitem, .room { touch-action: none; }
+.fitem-resize, .room-resize, .fitem-toolbar, .room-toolbar { touch-action: none; }
+
+/* ===== Mobile hamburger ===== */
+#menu-btn {
+  display: none;
+  background: none;
+  border: none;
+  color: white;
+  font-size: 22px;
+  cursor: pointer;
+  padding: 2px 10px 2px 0;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+/* ===== Sidebar overlay ===== */
+#sidebar-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.4);
+  z-index: 999;
+}
+#sidebar-overlay.show { display: block; }
+
+/* ===== Mobile layout ===== */
+@media (max-width: 768px) {
+  #menu-btn { display: block; }
+  header { padding: 8px 14px; font-size: 15px; }
+  header .hint { display: none; }
+
+  #sidebar {
+    position: fixed;
+    left: -220px;
+    top: 0; bottom: 0;
+    z-index: 1000;
+    width: 220px !important;
+    transition: left 0.25s ease;
+  }
+  #sidebar.open {
+    left: 0;
+    box-shadow: 4px 0 24px rgba(0,0,0,0.3);
+  }
+
+  #props-panel {
+    position: fixed !important;
+    bottom: 0; left: 0; right: 0;
+    width: 100% !important;
+    max-height: 55vh;
+    overflow-y: auto;
+    border-left: none;
+    border-top: 2px solid #e0e0e0;
+    border-radius: 16px 16px 0 0;
+    box-shadow: 0 -4px 24px rgba(0,0,0,0.18);
+    padding: 12px 16px 24px;
+    z-index: 900;
+  }
+  #props-panel::before {
+    content: '';
+    display: block;
+    width: 36px; height: 4px;
+    background: #ddd;
+    border-radius: 2px;
+    margin: 0 auto 12px;
+  }
+
+  #canvas-wrapper { padding: 10px; }
+
+  .fitem-toolbar button,
+  .room-toolbar button  { padding: 7px 13px; font-size: 16px; }
+
+  .fitem-resize,
+  .room-resize { width: 18px; height: 18px; bottom: -9px; right: -9px; }
+
+  .palette-item { padding: 8px 4px; }
+  .pi-emoji { font-size: 22px; }
+  .pi-name  { font-size: 11px; }
+  .mode-btn { padding: 9px 4px; }
+
+  #room-dialog {
+    width: 88% !important;
+    left: 6% !important;
+  }
+}
+
+.save-btn {
+  display: block;
+  width: 100%;
+  padding: 7px;
+  background: #27ae60;
+  color: white;
+  border: none;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 12px;
+  text-align: center;
+  margin-bottom: 5px;
+  transition: background 0.15s;
+  font-family: inherit;
+}
+.save-btn:hover { background: #1e8449; }
+.export-btn { background: #8e44ad; }
+.export-btn:hover { background: #7d3c98; }
+.import-btn { background: #e67e22; }
+.import-btn:hover { background: #ca6f1e; }
+
+#save-status {
+  font-size: 11px;
+  text-align: center;
+  height: 18px;
+  line-height: 18px;
+  color: #27ae60;
+  transition: opacity 0.3s;
+}
+</style>
+</head>
+<body>
+
+<header>
+  <button id="menu-btn" onclick="toggleSidebar()">☰</button>
+  🏠 間取りシミュレーター
+  <span class="hint">R:回転 ／ Delete:削除 ／ ドラッグ:移動</span>
+</header>
+
+<div id="sidebar-overlay" onclick="toggleSidebar()"></div>
+<div id="app">
+
+  <!-- Sidebar -->
+  <div id="sidebar">
+
+    <div class="sec">
+      <h3>間取り図</h3>
+      <button id="upload-btn">📁 画像をアップロード</button>
+      <input type="file" id="floor-plan-input" accept="image/*">
+    </div>
+
+    <div class="sec">
+      <h3>スケール設定</h3>
+      <div class="scale-row">
+        <input type="number" id="scale-input" placeholder="横幅" min="50" max="99999" step="10">
+        <span>cm</span>
+      </div>
+      <div id="scale-badge"></div>
+    </div>
+
+    <div class="sec">
+      <h3>モード</h3>
+      <div class="mode-btns">
+        <button class="mode-btn active" id="btn-place" onclick="setMode('place')">✏️ 配置</button>
+        <button class="mode-btn"        id="btn-draw"  onclick="setMode('draw')">⬜ 部屋を描く</button>
+      </div>
+    </div>
+
+    <div class="sec">
+      <h3>🛏 寝室</h3>
+      <div class="palette-grid" id="cat-bedroom"></div>
+    </div>
+    <div class="sec">
+      <h3>🛋 リビング</h3>
+      <div class="palette-grid" id="cat-living"></div>
+    </div>
+    <div class="sec">
+      <h3>🍳 キッチン・水回り</h3>
+      <div class="palette-grid" id="cat-kitchen"></div>
+    </div>
+
+    <div class="sec">
+      <h3>📋 部屋一覧</h3>
+      <div id="room-list"></div>
+    </div>
+
+    <div class="sec">
+      <h3>💾 データ管理</h3>
+      <button onclick="saveState()" class="save-btn">💾 保存する</button>
+      <button onclick="exportJSON()" class="save-btn export-btn">⬇️ JSONを書き出し</button>
+      <label class="save-btn import-btn">
+        📂 JSONを読み込み
+        <input type="file" id="json-import" accept=".json" style="display:none">
+      </label>
+      <div id="save-status"></div>
+    </div>
+
+    <div class="sec">
+      <button class="danger-btn" onclick="clearAll()">🗑️ 全てクリア</button>
+    </div>
+
+  </div>
+
+  <!-- Canvas -->
+  <div id="canvas-wrapper">
+    <div id="canvas">
+      <img id="floor-plan-img" alt="">
+      <div id="room-preview"></div>
+      <div class="placeholder" id="placeholder">
+        <div class="icon">🏠</div>
+        <div class="main">間取り図をアップロードしてください</div>
+        <div class="sub">「部屋を描く」モードで部屋の領域を登録できます</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Props panel -->
+  <div id="props-panel">
+    <div id="pp-content"></div>
+  </div>
+
+</div>
+
+<!-- Room name dialog -->
+<div id="room-dialog">
+  <h4>部屋名を入力</h4>
+  <input type="text" id="rname-input" placeholder="例: リビング" maxlength="20">
+  <div class="color-swatches" id="color-swatches"></div>
+
+  <div class="dlg-scale">
+    <div class="dlg-scale-title">📐 スケール自動設定（任意）</div>
+    <div class="dlg-scale-hint">この部屋の実際の広さを入力すると<br>全体のスケールが自動で設定されます</div>
+    <div class="dlg-scale-row">
+      <input type="number" id="rdlg-size" placeholder="例: 5.3" min="0.1" max="500" step="0.1">
+      <select id="rdlg-unit">
+        <option value="tatami">帖</option>
+        <option value="m2">m²</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="dlg-btns" style="margin-top:10px;">
+    <button class="dlg-btn dlg-cancel" onclick="cancelRoom()">キャンセル</button>
+    <button class="dlg-btn dlg-ok"     onclick="confirmRoom()">決定</button>
+  </div>
+</div>
+
+<script>
+/* ====================================================
+   Catalog  (sizes in cm — treated as px when no scale)
+==================================================== */
+const CATALOG = {
+  bedroom: [
+    { type:'bed-s',    name:'ベッド(S)',    emoji:'🛏️', w:100, h:195, color:'#d6eaf8' },
+    { type:'bed-d',    name:'ベッド(D)',    emoji:'🛏️', w:140, h:195, color:'#aed6f1' },
+    { type:'desk',     name:'デスク',       emoji:'🖥️', w:120, h:60,  color:'#fdebd0' },
+    { type:'dresser',  name:'タンス',       emoji:'🗄️', w:80,  h:45,  color:'#d5dbdb' },
+    { type:'bookshelf',name:'本棚',         emoji:'📚', w:80,  h:30,  color:'#f9e4b7' },
+    { type:'closet',   name:'クローゼット', emoji:'🚪', w:90,  h:55,  color:'#e8daef' },
+  ],
+  living: [
+    { type:'sofa',    name:'ソファ',      emoji:'🛋️', w:180, h:80,  color:'#fad7a0' },
+    { type:'coffee',  name:'テーブル',    emoji:'⬛', w:100, h:60,  color:'#d5f5e3' },
+    { type:'dining-t',name:'ダイニングT', emoji:'🍽️', w:120, h:80,  color:'#d5f5e3' },
+    { type:'tv',      name:'テレビ台',    emoji:'📺', w:130, h:40,  color:'#d5d8dc' },
+    { type:'chair',   name:'チェア',      emoji:'🪑', w:55,  h:55,  color:'#fdebd0' },
+    { type:'rug',     name:'ラグ',        emoji:'🟫', w:150, h:100, color:'#f5cba7' },
+  ],
+  kitchen: [
+    { type:'fridge',  name:'冷蔵庫',  emoji:'❄️', w:65, h:65,  color:'#d1f2eb' },
+    { type:'washing', name:'洗濯機',  emoji:'💧', w:60, h:60,  color:'#d6eaf8' },
+    { type:'bath',    name:'お風呂',  emoji:'🛁', w:80, h:120, color:'#d6eaf8' },
+    { type:'toilet',  name:'トイレ',  emoji:'🚽',w:55, h:75,  color:'#f9f9e8' },
+    { type:'kitchen', name:'キッチン',emoji:'🍳', w:60, h:180, color:'#d5f5e3' },
+    { type:'sink',    name:'洗面台',  emoji:'🪥', w:60, h:50,  color:'#d6eaf8' },
+  ]
+};
+
+const ROOM_COLORS = [
+  '#fad7a0','#aed6f1','#a9dfbf','#d2b4de',
+  '#f9e79f','#d5dbdb','#f5b7b1','#76d7c4',
+  '#85c1e9','#f0b27a',
+];
+
+/* ====================================================
+   State
+==================================================== */
+const S = {
+  items:      [],
+  rooms:      [],
+  selItem:    null,
+  selRoom:    null,
+  mode:       'place',
+  pxPerCm:    null,
+  imgW:       500,
+  imgH:       400,
+  imgDataUrl: null,
+  drag:       null,
+  draw:       null,
+  pendRoom:   null,
+  dlgColor:   null,
+  nextId:     1,
+};
+let saveTimer = null;
+
+/* ====================================================
+   Helpers
+==================================================== */
+const $ = id => document.getElementById(id);
+
+function cmToPx(cm) { return S.pxPerCm ? cm * S.pxPerCm : cm; }
+function pxToCm(px) { return S.pxPerCm ? px / S.pxPerCm : null; }
+
+function fmtSize(px) {
+  const cm = pxToCm(px);
+  return cm !== null ? Math.round(cm) + ' cm' : Math.round(px) + ' px';
+}
+
+function calcArea(wPx, hPx) {
+  if (!S.pxPerCm) return null;
+  const wM = wPx / S.pxPerCm / 100;
+  const hM = hPx / S.pxPerCm / 100;
+  const m2 = wM * hM;
+  const tatami = m2 / 1.62;
+  return { m2: m2.toFixed(2), tatami: tatami.toFixed(1) };
+}
+
+function normRect(x, y, w, h) {
+  if (w < 0) { x += w; w = -w; }
+  if (h < 0) { y += h; h = -h; }
+  return { x, y, w, h };
+}
+
+function hexRgba(hex, a) {
+  const n = parseInt(hex.replace('#',''), 16);
+  return `rgba(${(n>>16)&255},${(n>>8)&255},${n&255},${a})`;
+}
+
+/* ====================================================
+   Mode
+==================================================== */
+function setMode(m) {
+  S.mode = m;
+  $('btn-place').classList.toggle('active', m === 'place');
+  $('btn-draw').classList.toggle('active',  m === 'draw');
+  $('canvas').classList.toggle('draw-mode', m === 'draw');
+  if (m === 'draw') { selectItem(null); selectRoom(null); }
+}
+
+/* ====================================================
+   Scale
+==================================================== */
+$('scale-input').addEventListener('change', e => {
+  const v = parseFloat(e.target.value);
+  if (!v || v <= 0) {
+    S.pxPerCm = null;
+    $('scale-badge').style.display = 'none';
+    updateAllRoomLabels();
+    refreshRoomList();
+    refreshPropsPanel();
+    return;
+  }
+  S.pxPerCm = S.imgW / v;
+  $('scale-badge').textContent = `1 px ≈ ${(100 / S.pxPerCm).toFixed(1)} mm`;
+  $('scale-badge').style.display = 'block';
+  updateAllRoomLabels();
+  refreshRoomList();
+  refreshPropsPanel();
+  markDirty();
+});
+
+/* ====================================================
+   Image upload
+==================================================== */
+$('upload-btn').addEventListener('click', () => $('floor-plan-input').click());
+
+$('floor-plan-input').addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  const img = $('floor-plan-img');
+  img.onload = () => {
+    const maxW = 1100, maxH = 850;
+    const sc = Math.min(1, maxW / img.naturalWidth, maxH / img.naturalHeight);
+    const w  = Math.round(img.naturalWidth  * sc);
+    const h  = Math.round(img.naturalHeight * sc);
+    img.style.width  = w + 'px';
+    img.style.height = h + 'px';
+    img.style.display = 'block';
+    const cv = $('canvas');
+    cv.style.width  = w + 'px';
+    cv.style.height = h + 'px';
+    $('placeholder').style.display = 'none';
+    S.imgW = w; S.imgH = h;
+    const sv = parseFloat($('scale-input').value);
+    if (sv > 0) {
+      S.pxPerCm = w / sv;
+      $('scale-badge').textContent = `1 px ≈ ${(100 / S.pxPerCm).toFixed(1)} mm`;
+      $('scale-badge').style.display = 'block';
+    }
+    // Capture image as data URL for saving
+    try {
+      const tmp = document.createElement('canvas');
+      tmp.width = w; tmp.height = h;
+      tmp.getContext('2d').drawImage(img, 0, 0, w, h);
+      S.imgDataUrl = tmp.toDataURL('image/jpeg', 0.75);
+    } catch(e) { S.imgDataUrl = null; }
+    markDirty();
+  };
+  img.src = url;
+  e.target.value = '';
+});
+
+/* ====================================================
+   Palette
+==================================================== */
+function buildPalette() {
+  for (const [cat, list] of Object.entries(CATALOG)) {
+    const grid = $('cat-' + cat);
+    list.forEach(f => {
+      const el = document.createElement('div');
+      el.className = 'palette-item';
+      el.innerHTML = `<div class="pi-emoji">${f.emoji}</div><div class="pi-name">${f.name}</div>`;
+      el.title = f.name;
+      el.addEventListener('click', () => addFurniture(f));
+      el.draggable = true;
+      el.addEventListener('dragstart', ev => ev.dataTransfer.setData('furniture', JSON.stringify(f)));
+      grid.appendChild(el);
+    });
+  }
+}
+
+/* ====================================================
+   Furniture
+==================================================== */
+function addFurniture(f, x, y) {
+  const cv = $('canvas');
+  const w  = S.pxPerCm ? Math.round(f.w * S.pxPerCm) : f.w;
+  const h  = S.pxPerCm ? Math.round(f.h * S.pxPerCm) : f.h;
+  const cx = x !== undefined ? x : cv.offsetWidth  / 2 - w / 2;
+  const cy = y !== undefined ? y : cv.offsetHeight / 2 - h / 2;
+  const item = { id: S.nextId++, type:f.type, name:f.name, emoji:f.emoji, x:cx, y:cy, w, h, rotation:0, color:f.color };
+  S.items.push(item);
+  renderItem(item);
+  selectItem(item.id);
+  markDirty();
+}
+
+function renderItem(item) {
+  const ex = $('fi-' + item.id);
+  if (ex) ex.remove();
+
+  const el = document.createElement('div');
+  el.className = 'fitem' + (item.id === S.selItem ? ' sel' : '');
+  el.id = 'fi-' + item.id;
+  applyItemEl(el, item);
+
+  el.innerHTML = `
+    <div class="fitem-toolbar">
+      <button data-a="rotl" title="左90°">↺</button>
+      <button data-a="rotr" title="右90°">↻</button>
+      <button data-a="dup"  title="複製">⧉</button>
+      <button data-a="del"  title="削除">✕</button>
+    </div>
+    <div class="fitem-inner" style="background:${item.color}">
+      <div class="fitem-emoji">${item.emoji}</div>
+      <div class="fitem-label">${item.name}</div>
+    </div>
+    <div class="fitem-resize"></div>
+  `;
+
+  el.addEventListener('pointerdown', ev => {
+    if (ev.target.closest('.fitem-toolbar')) return;
+    if (ev.target.classList.contains('fitem-resize')) { startItemResize(ev, item.id); return; }
+    selectItem(item.id);
+    S.drag = { type:'move-item', id:item.id, sx:ev.clientX, sy:ev.clientY, ox:item.x, oy:item.y };
+    ev.preventDefault(); ev.stopPropagation();
+  });
+
+  el.querySelector('.fitem-toolbar').addEventListener('click', ev => {
+    const btn = ev.target.closest('button');
+    if (!btn) return;
+    const a = btn.dataset.a;
+    if (a === 'rotl') rotateItem(item.id, -90);
+    if (a === 'rotr') rotateItem(item.id,  90);
+    if (a === 'del')  deleteItem(item.id);
+    if (a === 'dup')  duplicateItem(item.id);
+    ev.stopPropagation();
+  });
+
+  $('canvas').appendChild(el);
+}
+
+function applyItemEl(el, item) {
+  el.style.left      = item.x + 'px';
+  el.style.top       = item.y + 'px';
+  el.style.width     = item.w + 'px';
+  el.style.height    = item.h + 'px';
+  el.style.transform = `rotate(${item.rotation}deg)`;
+}
+
+function selectItem(id) {
+  if (S.selItem !== null) {
+    const o = $('fi-' + S.selItem);
+    if (o) o.classList.remove('sel');
+  }
+  if (id !== null) selectRoom(null);
+  S.selItem = id;
+  if (id !== null) {
+    const el = $('fi-' + id);
+    if (el) el.classList.add('sel');
+    showItemProps(id);
+  } else {
+    if (S.selRoom === null) closePropsPanel();
+  }
+}
+
+function startItemResize(ev, id) {
+  const item = S.items.find(i => i.id === id);
+  S.drag = { type:'resize-item', id, sx:ev.clientX, sy:ev.clientY, ow:item.w, oh:item.h };
+  ev.preventDefault(); ev.stopPropagation();
+  ev.target.setPointerCapture?.(ev.pointerId);
+}
+
+function rotateItem(id, deg) {
+  const item = S.items.find(i => i.id === id);
+  if (!item) return;
+  item.rotation = ((item.rotation + deg) % 360 + 360) % 360;
+  const el = $('fi-' + id);
+  if (el) el.style.transform = `rotate(${item.rotation}deg)`;
+  if (id === S.selItem) refreshPropsPanel();
+  markDirty();
+}
+
+function deleteItem(id) {
+  S.items = S.items.filter(i => i.id !== id);
+  const el = $('fi-' + id);
+  if (el) el.remove();
+  if (S.selItem === id) selectItem(null);
+  markDirty();
+}
+
+function duplicateItem(id) {
+  const src = S.items.find(i => i.id === id);
+  if (!src) return;
+  const dup = { ...src, id: S.nextId++, x: src.x + 16, y: src.y + 16 };
+  S.items.push(dup);
+  renderItem(dup);
+  selectItem(dup.id);
+  markDirty();
+}
+
+/* ====================================================
+   Room drawing
+==================================================== */
+function startDraw(ev) {
+  const r = $('canvas').getBoundingClientRect();
+  S.draw = { sx: ev.clientX - r.left, sy: ev.clientY - r.top };
+  const pv = $('room-preview');
+  pv.style.left = S.draw.sx + 'px';
+  pv.style.top  = S.draw.sy + 'px';
+  pv.style.width = pv.style.height = '0';
+  pv.style.display = 'block';
+}
+
+function updateDraw(ev) {
+  if (!S.draw) return;
+  const r  = $('canvas').getBoundingClientRect();
+  const rx = normalizeXY(S.draw.sx, S.draw.sy, ev.clientX - r.left, ev.clientY - r.top);
+  const pv = $('room-preview');
+  pv.style.left   = rx.x + 'px';
+  pv.style.top    = rx.y + 'px';
+  pv.style.width  = rx.w + 'px';
+  pv.style.height = rx.h + 'px';
+}
+
+function endDraw(ev) {
+  if (!S.draw) return;
+  $('room-preview').style.display = 'none';
+  const r  = $('canvas').getBoundingClientRect();
+  const rx = normalizeXY(S.draw.sx, S.draw.sy, ev.clientX - r.left, ev.clientY - r.top);
+  S.draw = null;
+  if (rx.w < 20 || rx.h < 20) return;
+  S.pendRoom = { ...rx, color: ROOM_COLORS[S.rooms.length % ROOM_COLORS.length] };
+  openRoomDialog(ev.clientX, ev.clientY);
+}
+
+function normalizeXY(x1, y1, x2, y2) {
+  return normRect(x1, y1, x2 - x1, y2 - y1);
+}
+
+/* ====================================================
+   Room dialog
+==================================================== */
+function buildColorSwatches() {
+  const c = $('color-swatches');
+  ROOM_COLORS.forEach(col => {
+    const el = document.createElement('div');
+    el.className = 'csw';
+    el.style.background = col;
+    el.dataset.c = col;
+    el.addEventListener('click', () => {
+      document.querySelectorAll('.csw').forEach(s => s.classList.remove('on'));
+      el.classList.add('on');
+      S.dlgColor = col;
+    });
+    c.appendChild(el);
+  });
+}
+
+function openRoomDialog(vx, vy) {
+  S.dlgColor = S.pendRoom.color;
+  document.querySelectorAll('.csw').forEach(s => {
+    s.classList.toggle('on', s.dataset.c === S.dlgColor);
+  });
+  $('rname-input').value = '';
+  $('rdlg-size').value   = '';
+  const dw = 240, dh = 330;
+  $('room-dialog').style.left    = Math.min(vx + 10, window.innerWidth  - dw - 10) + 'px';
+  $('room-dialog').style.top     = Math.min(vy + 10, window.innerHeight - dh - 10) + 'px';
+  $('room-dialog').style.display = 'block';
+  setTimeout(() => $('rname-input').focus(), 50);
+}
+
+function confirmRoom() {
+  const label = $('rname-input').value.trim() || '部屋';
+  const room  = { ...S.pendRoom, id: S.nextId++, label, color: S.dlgColor || S.pendRoom.color };
+
+  // Auto-calculate scale from entered room size
+  const sizeVal = parseFloat($('rdlg-size').value);
+  if (sizeVal > 0) {
+    const unit  = $('rdlg-unit').value;
+    const m2    = unit === 'tatami' ? sizeVal * 1.62 : sizeVal;
+    const cmArea = m2 * 10000;           // m² → cm²
+    const pxArea = room.w * room.h;      // drawn area in px²
+    S.pxPerCm = Math.sqrt(pxArea / cmArea);
+    $('scale-input').value = Math.round(S.imgW / S.pxPerCm);
+    $('scale-badge').textContent = `1 px ≈ ${(100 / S.pxPerCm).toFixed(1)} mm`;
+    $('scale-badge').style.display = 'block';
+  }
+
+  S.rooms.push(room);
+  $('room-dialog').style.display = 'none';
+  S.pendRoom = null;
+  renderRoom(room);
+  updateAllRoomLabels();
+  refreshRoomList();
+  selectRoom(room.id);
+  setMode('place');
+  markDirty();
+}
+
+function cancelRoom() {
+  $('room-dialog').style.display = 'none';
+  S.pendRoom = null;
+}
+
+$('rname-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter')  confirmRoom();
+  if (e.key === 'Escape') cancelRoom();
+});
+
+/* ====================================================
+   Room render / select
+==================================================== */
+function renderRoom(room) {
+  const ex = $('rm-' + room.id);
+  if (ex) ex.remove();
+
+  const el = document.createElement('div');
+  el.className = 'room' + (room.id === S.selRoom ? ' sel' : '');
+  el.id = 'rm-' + room.id;
+  applyRoomEl(el, room);
+
+  el.innerHTML = `
+    <div class="room-toolbar">
+      <button data-a="del" title="削除">✕</button>
+    </div>
+    <div class="room-fill" style="background:${hexRgba(room.color,0.28)};border:2px solid ${room.color};"></div>
+    <div class="room-label">
+      <span class="rl-name">${room.label}</span>
+      <span class="room-area-label rl-area"></span>
+    </div>
+    <div class="room-resize"></div>
+  `;
+
+  updateRoomAreaLabel(el, room);
+
+  el.addEventListener('pointerdown', ev => {
+    if (S.mode !== 'place') return;
+    if (ev.target.closest('.room-toolbar')) return;
+    if (ev.target.classList.contains('room-resize')) { startRoomResize(ev, room.id); return; }
+    selectRoom(room.id);
+    S.drag = { type:'move-room', id:room.id, sx:ev.clientX, sy:ev.clientY, ox:room.x, oy:room.y };
+    ev.preventDefault(); ev.stopPropagation();
+  });
+
+  el.querySelector('.room-toolbar').addEventListener('click', ev => {
+    const btn = ev.target.closest('button');
+    if (btn && btn.dataset.a === 'del') deleteRoom(room.id);
+    ev.stopPropagation();
+  });
+
+  // Insert before first .fitem so rooms stay below furniture
+  const firstItem = $('canvas').querySelector('.fitem');
+  if (firstItem) $('canvas').insertBefore(el, firstItem);
+  else $('canvas').appendChild(el);
+}
+
+function applyRoomEl(el, room) {
+  el.style.left   = room.x + 'px';
+  el.style.top    = room.y + 'px';
+  el.style.width  = room.w + 'px';
+  el.style.height = room.h + 'px';
+}
+
+function updateAllRoomLabels() {
+  S.rooms.forEach(room => {
+    const el = $('rm-' + room.id);
+    if (el) updateRoomAreaLabel(el, room);
+  });
+}
+
+function updateRoomAreaLabel(el, room) {
+  const aEl = el.querySelector('.rl-area');
+  if (!aEl) return;
+  const a = calcArea(room.w, room.h);
+  aEl.textContent = a ? `${a.m2}m² / ${a.tatami}畳` : '';
+}
+
+function selectRoom(id) {
+  if (S.selRoom !== null) {
+    const o = $('rm-' + S.selRoom);
+    if (o) o.classList.remove('sel');
+  }
+  if (id !== null) selectItem(null);
+  S.selRoom = id;
+  if (id !== null) {
+    const el = $('rm-' + id);
+    if (el) el.classList.add('sel');
+    showRoomProps(id);
+  } else {
+    if (S.selItem === null) closePropsPanel();
+  }
+}
+
+function startRoomResize(ev, id) {
+  const room = S.rooms.find(r => r.id === id);
+  S.drag = { type:'resize-room', id, sx:ev.clientX, sy:ev.clientY, ow:room.w, oh:room.h };
+  ev.preventDefault(); ev.stopPropagation();
+  ev.target.setPointerCapture?.(ev.pointerId);
+}
+
+function deleteRoom(id) {
+  S.rooms = S.rooms.filter(r => r.id !== id);
+  const el = $('rm-' + id);
+  if (el) el.remove();
+  if (S.selRoom === id) selectRoom(null);
+  refreshRoomList();
+  markDirty();
+}
+
+/* ====================================================
+   Global mouse
+==================================================== */
+document.addEventListener('pointermove', ev => {
+  if (S.mode === 'draw' && S.draw) { ev.preventDefault(); updateDraw(ev); return; }
+  if (!S.drag) return;
+  ev.preventDefault();
+  const dx = ev.clientX - S.drag.sx;
+  const dy = ev.clientY - S.drag.sy;
+
+  if (S.drag.type === 'move-item') {
+    const item = S.items.find(i => i.id === S.drag.id);
+    if (!item) return;
+    item.x = S.drag.ox + dx; item.y = S.drag.oy + dy;
+    const el = $('fi-' + item.id);
+    if (el) { el.style.left = item.x + 'px'; el.style.top = item.y + 'px'; }
+
+  } else if (S.drag.type === 'resize-item') {
+    const item = S.items.find(i => i.id === S.drag.id);
+    if (!item) return;
+    item.w = Math.max(40, S.drag.ow + dx);
+    item.h = Math.max(40, S.drag.oh + dy);
+    const el = $('fi-' + item.id);
+    if (el) { el.style.width = item.w + 'px'; el.style.height = item.h + 'px'; }
+
+  } else if (S.drag.type === 'move-room') {
+    const room = S.rooms.find(r => r.id === S.drag.id);
+    if (!room) return;
+    room.x = S.drag.ox + dx; room.y = S.drag.oy + dy;
+    const el = $('rm-' + room.id);
+    if (el) { el.style.left = room.x + 'px'; el.style.top = room.y + 'px'; }
+
+  } else if (S.drag.type === 'resize-room') {
+    const room = S.rooms.find(r => r.id === S.drag.id);
+    if (!room) return;
+    room.w = Math.max(40, S.drag.ow + dx);
+    room.h = Math.max(40, S.drag.oh + dy);
+    const el = $('rm-' + room.id);
+    if (el) {
+      el.style.width  = room.w + 'px';
+      el.style.height = room.h + 'px';
+      updateRoomAreaLabel(el, room);
+    }
+  }
+});
+
+document.addEventListener('pointerup', ev => {
+  if (S.mode === 'draw' && S.draw) { endDraw(ev); return; }
+  if (S.drag) {
+    const t = S.drag.type;
+    if (t === 'resize-item') refreshPropsPanel();
+    if (t === 'resize-room') { refreshPropsPanel(); refreshRoomList(); }
+    markDirty();
+    S.drag = null;
+  }
+});
+
+/* ====================================================
+   Canvas background click
+==================================================== */
+$('canvas').addEventListener('pointerdown', ev => {
+  const t = ev.target;
+  const isBg = t.id === 'canvas' || t.id === 'floor-plan-img' || t.classList.contains('placeholder');
+
+  if (S.mode === 'draw') {
+    if (isBg) { ev.preventDefault(); startDraw(ev); }
+    return;
+  }
+  if (isBg) { selectItem(null); selectRoom(null); }
+}, { passive: false });
+
+/* ====================================================
+   Drag from palette
+==================================================== */
+$('canvas').addEventListener('dragover', e => e.preventDefault());
+$('canvas').addEventListener('drop', e => {
+  e.preventDefault();
+  const raw = e.dataTransfer.getData('furniture');
+  if (!raw) return;
+  const f = JSON.parse(raw);
+  const r = $('canvas').getBoundingClientRect();
+  const w = S.pxPerCm ? Math.round(f.w * S.pxPerCm) : f.w;
+  const h = S.pxPerCm ? Math.round(f.h * S.pxPerCm) : f.h;
+  addFurniture(f, e.clientX - r.left - w / 2, e.clientY - r.top - h / 2);
+});
+
+/* ====================================================
+   Props panel
+==================================================== */
+function closePropsPanel() {
+  $('props-panel').classList.remove('open');
+  $('pp-content').innerHTML = '';
+}
+
+function refreshPropsPanel() {
+  if (S.selItem !== null) showItemProps(S.selItem);
+  else if (S.selRoom !== null) showRoomProps(S.selRoom);
+}
+
+/* --- Furniture props --- */
+function showItemProps(id) {
+  const item = S.items.find(i => i.id === id);
+  if (!item) return;
+  const pp = $('props-panel');
+  pp.classList.add('open');
+  const hasCm = !!S.pxPerCm;
+
+  const wCm = hasCm ? Math.round(item.w / S.pxPerCm) : '';
+  const hCm = hasCm ? Math.round(item.h / S.pxPerCm) : '';
+
+  $('pp-content').innerHTML = `
+    <div class="pp-title">🛋️ 家具プロパティ</div>
+
+    <div class="pr"><label>幅 (px)</label>
+      <input type="number" id="pp-wpx" value="${Math.round(item.w)}" min="30" max="600" step="1"></div>
+    ${hasCm ? `<div class="pr"><label>幅 (cm)</label>
+      <input type="number" id="pp-wcm" value="${wCm}" min="10" max="1000" step="1"></div>` : ''}
+
+    <div class="pr"><label>高さ (px)</label>
+      <input type="number" id="pp-hpx" value="${Math.round(item.h)}" min="30" max="600" step="1"></div>
+    ${hasCm ? `<div class="pr"><label>高さ (cm)</label>
+      <input type="number" id="pp-hcm" value="${hCm}" min="10" max="1000" step="1"></div>` : ''}
+
+    <div class="pr"><label>回転 (°)</label>
+      <input type="number" id="pp-rot" value="${item.rotation}" min="0" max="359" step="15"></div>
+    <div class="pr"><label>色</label>
+      <input type="color" id="pp-col" value="${item.color}"></div>
+    <button class="pp-delete" onclick="deleteItem(${item.id})">🗑️ 削除</button>
+  `;
+
+  const bind = (elId, fn) => { const el = $(elId); if (el) el.addEventListener('input', fn); };
+
+  bind('pp-wpx', () => {
+    item.w = Math.max(30, +$('pp-wpx').value || item.w);
+    $('fi-' + item.id).style.width = item.w + 'px';
+    if (hasCm) $('pp-wcm').value = Math.round(item.w / S.pxPerCm);
+  });
+  if (hasCm) bind('pp-wcm', () => {
+    item.w = Math.max(30, Math.round((+$('pp-wcm').value || 1) * S.pxPerCm));
+    $('fi-' + item.id).style.width = item.w + 'px';
+    $('pp-wpx').value = Math.round(item.w);
+  });
+  bind('pp-hpx', () => {
+    item.h = Math.max(30, +$('pp-hpx').value || item.h);
+    $('fi-' + item.id).style.height = item.h + 'px';
+    if (hasCm) $('pp-hcm').value = Math.round(item.h / S.pxPerCm);
+  });
+  if (hasCm) bind('pp-hcm', () => {
+    item.h = Math.max(30, Math.round((+$('pp-hcm').value || 1) * S.pxPerCm));
+    $('fi-' + item.id).style.height = item.h + 'px';
+    $('pp-hpx').value = Math.round(item.h);
+  });
+  bind('pp-rot', () => {
+    item.rotation = ((+$('pp-rot').value || 0) % 360 + 360) % 360;
+    $('fi-' + item.id).style.transform = `rotate(${item.rotation}deg)`;
+  });
+  bind('pp-col', () => {
+    item.color = $('pp-col').value;
+    const inner = $('fi-' + item.id)?.querySelector('.fitem-inner');
+    if (inner) inner.style.background = item.color;
+  });
+}
+
+/* --- Room props --- */
+function showRoomProps(id) {
+  const room = S.rooms.find(r => r.id === id);
+  if (!room) return;
+  const pp = $('props-panel');
+  pp.classList.add('open');
+  const hasCm = !!S.pxPerCm;
+  const area  = calcArea(room.w, room.h);
+
+  const wCm = hasCm ? Math.round(room.w / S.pxPerCm) : '';
+  const hCm = hasCm ? Math.round(room.h / S.pxPerCm) : '';
+
+  $('pp-content').innerHTML = `
+    <div class="pp-title">⬜ 部屋プロパティ</div>
+
+    <div class="pr"><label>部屋名</label>
+      <input type="text" id="pp-rname" value="${room.label}" maxlength="20"></div>
+    <div class="pr"><label>色</label>
+      <input type="color" id="pp-rcol" value="${room.color}"></div>
+
+    <div class="pr"><label>幅 (px)</label>
+      <input type="number" id="pp-rwpx" value="${Math.round(room.w)}" min="40" step="1"></div>
+    ${hasCm ? `<div class="pr"><label>幅 (cm)</label>
+      <input type="number" id="pp-rwcm" value="${wCm}" min="10" step="1"></div>` : ''}
+
+    <div class="pr"><label>高さ (px)</label>
+      <input type="number" id="pp-rhpx" value="${Math.round(room.h)}" min="40" step="1"></div>
+    ${hasCm ? `<div class="pr"><label>高さ (cm)</label>
+      <input type="number" id="pp-rhcm" value="${hCm}" min="10" step="1"></div>` : ''}
+
+    ${area ? `<div class="area-box" id="pp-area">📐 ${area.m2} m²<br>約 ${area.tatami} 畳</div>` : ''}
+    <button class="pp-delete" onclick="deleteRoom(${room.id})">🗑️ 削除</button>
+  `;
+
+  const bind = (elId, fn) => { const el = $(elId); if (el) el.addEventListener('input', fn); };
+
+  bind('pp-rname', () => {
+    room.label = $('pp-rname').value;
+    const nl = $('rm-' + room.id)?.querySelector('.rl-name');
+    if (nl) nl.textContent = room.label;
+    refreshRoomList();
+  });
+  bind('pp-rcol', () => {
+    room.color = $('pp-rcol').value;
+    const el = $('rm-' + room.id);
+    if (el) {
+      el.querySelector('.room-fill').style.background = hexRgba(room.color, 0.28);
+      el.querySelector('.room-fill').style.borderColor = room.color;
+    }
+    refreshRoomList();
+  });
+
+  const updateRoomSize = () => {
+    const el = $('rm-' + room.id);
+    if (el) { el.style.width = room.w + 'px'; el.style.height = room.h + 'px'; updateRoomAreaLabel(el, room); }
+    if (hasCm) {
+      const ea = calcArea(room.w, room.h);
+      const abox = $('pp-area');
+      if (abox && ea) abox.innerHTML = `📐 ${ea.m2} m²<br>約 ${ea.tatami} 畳`;
+    }
+    refreshRoomList();
+  };
+
+  bind('pp-rwpx', () => {
+    room.w = Math.max(40, +$('pp-rwpx').value || room.w);
+    if (hasCm) $('pp-rwcm').value = Math.round(room.w / S.pxPerCm);
+    updateRoomSize();
+  });
+  if (hasCm) bind('pp-rwcm', () => {
+    room.w = Math.max(40, Math.round((+$('pp-rwcm').value || 1) * S.pxPerCm));
+    $('pp-rwpx').value = Math.round(room.w);
+    updateRoomSize();
+  });
+  bind('pp-rhpx', () => {
+    room.h = Math.max(40, +$('pp-rhpx').value || room.h);
+    if (hasCm) $('pp-rhcm').value = Math.round(room.h / S.pxPerCm);
+    updateRoomSize();
+  });
+  if (hasCm) bind('pp-rhcm', () => {
+    room.h = Math.max(40, Math.round((+$('pp-rhcm').value || 1) * S.pxPerCm));
+    $('pp-rhpx').value = Math.round(room.h);
+    updateRoomSize();
+  });
+}
+
+/* ====================================================
+   Room list (sidebar)
+==================================================== */
+function refreshRoomList() {
+  const list = $('room-list');
+  list.innerHTML = '';
+  if (S.rooms.length === 0) {
+    list.innerHTML = '<div class="room-list-empty">まだ部屋がありません</div>';
+    return;
+  }
+  S.rooms.forEach(room => {
+    const area = calcArea(room.w, room.h);
+    const el = document.createElement('div');
+    el.className = 'rli' + (room.id === S.selRoom ? ' active' : '');
+    el.innerHTML = `
+      <div class="rli-swatch" style="background:${room.color}"></div>
+      <span class="rli-name">${room.label}</span>
+      ${area ? `<span class="rli-size">${area.tatami}畳</span>` : ''}
+    `;
+    el.title = area ? `${area.m2} m² / ${area.tatami} 畳` : room.label;
+    el.addEventListener('click', () => { setMode('place'); selectRoom(room.id); });
+    list.appendChild(el);
+  });
+}
+
+/* ====================================================
+   Keyboard
+==================================================== */
+document.addEventListener('keydown', e => {
+  const tag = e.target.tagName.toLowerCase();
+  if (tag === 'input' || tag === 'textarea') return;
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    if (S.selItem !== null) deleteItem(S.selItem);
+    else if (S.selRoom !== null) deleteRoom(S.selRoom);
+  }
+  if ((e.key === 'r' || e.key === 'R') && S.selItem !== null) {
+    rotateItem(S.selItem, e.shiftKey ? -90 : 90);
+  }
+  if (e.key === 'Escape') { selectItem(null); selectRoom(null); cancelRoom(); }
+});
+
+/* ====================================================
+   Clear all
+==================================================== */
+function clearAll() {
+  if (S.items.length + S.rooms.length === 0) return;
+  if (!confirm('家具と部屋の全データを削除しますか？')) return;
+  S.items.forEach(i => { const el = $('fi-' + i.id); if (el) el.remove(); });
+  S.rooms.forEach(r => { const el = $('rm-' + r.id); if (el) el.remove(); });
+  S.items = []; S.rooms = [];
+  selectItem(null); selectRoom(null);
+  refreshRoomList();
+}
+
+/* ====================================================
+   Mobile sidebar
+==================================================== */
+function toggleSidebar() {
+  const sb = $('sidebar');
+  const ov = $('sidebar-overlay');
+  const isOpen = sb.classList.toggle('open');
+  ov.classList.toggle('show', isOpen);
+}
+
+/* ====================================================
+   Save / Load
+==================================================== */
+const SAVE_KEY = 'madori-v1';
+
+function markDirty() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => saveState(true), 1500);
+}
+
+function saveState(auto = false) {
+  const data = {
+    v: 1,
+    rooms:    S.rooms,
+    items:    S.items,
+    imgW:     S.imgW,
+    imgH:     S.imgH,
+    pxPerCm:  S.pxPerCm,
+    scaleVal: $('scale-input').value,
+    nextId:   S.nextId,
+    imgDataUrl: S.imgDataUrl,
+  };
+  const json = JSON.stringify(data);
+  try {
+    localStorage.setItem(SAVE_KEY, json);
+    showSaveStatus(auto ? '⏺ 自動保存完了' : '✅ 保存しました');
+  } catch(e) {
+    // Retry without image (storage full)
+    data.imgDataUrl = null;
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+      showSaveStatus('✅ 保存（画像除く）');
+    } catch(e2) {
+      showSaveStatus('❌ 保存失敗', true);
+    }
+  }
+}
+
+function showSaveStatus(msg, isError = false) {
+  const el = $('save-status');
+  el.textContent = msg;
+  el.style.color = isError ? '#e74c3c' : '#27ae60';
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { el.textContent = ''; }, 3000);
+}
+
+function applyData(data, clearFirst = true) {
+  if (clearFirst) {
+    S.items.forEach(i => { const el = $('fi-' + i.id); if (el) el.remove(); });
+    S.rooms.forEach(r => { const el = $('rm-' + r.id); if (el) el.remove(); });
+    S.items = []; S.rooms = [];
+    S.selItem = null; S.selRoom = null;
+    closePropsPanel();
+  }
+
+  S.imgW    = data.imgW    || 500;
+  S.imgH    = data.imgH    || 400;
+  S.pxPerCm = data.pxPerCm || null;
+  S.nextId  = data.nextId  || 1;
+
+  if (data.scaleVal) $('scale-input').value = data.scaleVal;
+  if (S.pxPerCm) {
+    $('scale-badge').textContent = `1 px ≈ ${(100 / S.pxPerCm).toFixed(1)} mm`;
+    $('scale-badge').style.display = 'block';
+  } else {
+    $('scale-badge').style.display = 'none';
+  }
+
+  if (data.imgDataUrl) {
+    S.imgDataUrl = data.imgDataUrl;
+    const img = $('floor-plan-img');
+    img.onload = () => {
+      img.style.width   = S.imgW + 'px';
+      img.style.height  = S.imgH + 'px';
+      img.style.display = 'block';
+      const cv = $('canvas');
+      cv.style.width  = S.imgW + 'px';
+      cv.style.height = S.imgH + 'px';
+      $('placeholder').style.display = 'none';
+    };
+    img.src = data.imgDataUrl;
+  }
+
+  (data.rooms || []).forEach(room => { S.rooms.push(room); renderRoom(room); });
+  (data.items || []).forEach(item => { S.items.push(item); renderItem(item); });
+
+  refreshRoomList();
+}
+
+function loadState() {
+  const raw = localStorage.getItem(SAVE_KEY);
+  if (!raw) return false;
+  try {
+    const data = JSON.parse(raw);
+    if (!data || data.v !== 1) return false;
+    applyData(data);
+    return true;
+  } catch(e) { return false; }
+}
+
+function exportJSON() {
+  const data = {
+    v: 1,
+    rooms:    S.rooms,
+    items:    S.items,
+    imgW:     S.imgW,
+    imgH:     S.imgH,
+    pxPerCm:  S.pxPerCm,
+    scaleVal: $('scale-input').value,
+    nextId:   S.nextId,
+    imgDataUrl: S.imgDataUrl,
+  };
+  const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+  const url  = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = '間取りデータ.json';
+  a.click();
+  URL.revokeObjectURL(url);
+  showSaveStatus('⬇️ 書き出し完了');
+}
+
+$('json-import').addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    try {
+      const data = JSON.parse(ev.target.result);
+      if (!data || data.v !== 1) throw new Error('invalid');
+      applyData(data);
+      showSaveStatus('📂 読み込み完了');
+    } catch(err) {
+      showSaveStatus('❌ 読み込み失敗', true);
+    }
+  };
+  reader.readAsText(file);
+  e.target.value = '';
+});
+
+/* ====================================================
+   Init
+==================================================== */
+buildPalette();
+buildColorSwatches();
+refreshRoomList();
+loadState();
+</script>
+</body>
+</html>
